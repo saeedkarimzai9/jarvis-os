@@ -19,7 +19,7 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 OLLAMA_MODEL = os.environ.get("JARVIS_MODEL", "qwen2.5-coder:7b")
 WHISPER_MODEL = os.environ.get("JARVIS_WHISPER_MODEL", "base.en")
 SAMPLE_RATE = 16000
-WAKE_CHUNK_SECONDS = 2.5
+WAKE_CHUNK_SECONDS = 3.0
 COMMAND_SECONDS = 6
 
 BG = "#08111f"
@@ -48,7 +48,7 @@ You cannot execute arbitrary commands. Never ask for passwords or tell the user 
 class JarvisApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("JARVIS 3.0")
+        self.root.title("JARVIS 4.0")
         self.root.geometry("940x660")
         self.root.minsize(720, 540)
         self.root.configure(bg=BG)
@@ -172,8 +172,36 @@ class JarvisApp:
             self.wake_pill.configure(fg=RED)
             self._set_status("Wake-word listening paused")
 
-    def _transcribe_audio(self, audio):
-        segments, _ = self.whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True)
+    def _prepare_audio(self, audio):
+        """Gently lift quiet speech without allowing unlimited microphone gain."""
+        audio = np.asarray(audio, dtype=np.float32).flatten()
+        if audio.size == 0:
+            return audio
+        audio = np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0)
+        peak = float(np.max(np.abs(audio)))
+        rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
+        # Ignore near-silence; otherwise cap gain to avoid amplifying room hiss too much.
+        if rms >= 0.003:
+            gain = min(4.0, 0.10 / rms)
+            audio = audio * gain
+        # Keep the signal safely below digital clipping.
+        peak = float(np.max(np.abs(audio)))
+        if peak > 0.95:
+            audio = audio * (0.95 / peak)
+        return np.ascontiguousarray(audio, dtype=np.float32)
+
+    def _transcribe_audio(self, audio, wake_mode=False):
+        prepared = self._prepare_audio(audio)
+        segments, _ = self.whisper.transcribe(
+            prepared,
+            language="en",
+            beam_size=2,
+            vad_filter=not wake_mode,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.55,
+            log_prob_threshold=-1.0,
+            temperature=0.0,
+        )
         return " ".join(seg.text.strip() for seg in segments).strip()
 
     def _wake_loop(self):
@@ -190,7 +218,7 @@ class JarvisApp:
                 sd.wait()
                 if not self.wake_enabled or self.closing:
                     break
-                text = self._transcribe_audio(chunk.flatten()).lower()
+                text = self._transcribe_audio(chunk.flatten(), wake_mode=True).lower()
                 normalized = " ".join(text.replace(",", " ").replace(".", " ").split())
                 # Do not require the user to pronounce the R in “Jarvis”. Whisper may
                 # hear “Jayvis” or “Javis”, and may occasionally miss the name entirely.
