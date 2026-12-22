@@ -1,4 +1,5 @@
 import os
+import re
 import platform
 import subprocess
 import threading
@@ -50,7 +51,7 @@ You cannot execute arbitrary commands. Never ask for passwords or tell the user 
 class JarvisApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("JARVIS 4.0")
+        self.root.title("JARVIS 5.0")
         self.root.geometry("940x660")
         self.root.minsize(720, 540)
         self.root.configure(bg=BG)
@@ -207,8 +208,9 @@ class JarvisApp:
                 "JARVIS. Windows app names: Discord, Roblox, OBS Studio, "
                 "Google Chrome, Microsoft Edge, Notepad, Calculator, "
                 "File Explorer, Paint, Task Manager, Steam. "
-                "Computer commands: open Discord, switch to Discord, "
-                "open Roblox, switch to Roblox."
+                "Computer commands: open installed apps, switch window, previous window, "
+                "show all windows, switch tab, previous tab, new tab, close tab, "
+                "minimize window, maximize window, close window."
             ),
         )
         return " ".join(seg.text.strip() for seg in segments).strip()
@@ -311,6 +313,17 @@ class JarvisApp:
             return "open discord"
         if "roblox" in cleaned and any(w in cleaned for w in ("open", "launch", "start")):
             return "open roblox"
+        aliases = {
+            "next window": "switch window", "switch windows": "switch window",
+            "previous windows": "previous window", "go to next window": "switch window",
+            "show windows": "show all windows", "task view": "show all windows",
+            "next tab": "switch tab", "go to next tab": "switch tab",
+            "previous browser tab": "previous tab", "go to previous tab": "previous tab",
+            "close current tab": "close tab", "open another tab": "new tab",
+            "minimize this window": "minimize window", "maximize this window": "maximize window",
+        }
+        if cleaned in aliases:
+            return aliases[cleaned]
         if cleaned in ALIASES:
             return ALIASES[cleaned]
         match = get_close_matches(cleaned, ALIASES.keys(), n=1, cutoff=0.82)
@@ -403,6 +416,96 @@ class JarvisApp:
             return "Opening Discord in your browser."
         return "Cancelled. No installed Discord app was found, so nothing was opened."
 
+    def _find_installed_app_shortcut(self, app_name):
+        """Find an app's Start Menu shortcut. Only launch explicit installed-app shortcuts."""
+        roots = [
+            os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
+            os.path.join(os.environ.get("PROGRAMDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
+        ]
+        wanted = re.sub(r"[^a-z0-9]", "", app_name.lower())
+        matches = []
+        for base in roots:
+            if not base or not os.path.isdir(base):
+                continue
+            try:
+                for folder, dirs, files in os.walk(base):
+                    dirs[:] = [d for d in dirs if d.lower() not in ("node_modules",)]
+                    for filename in files:
+                        if not filename.lower().endswith(".lnk"):
+                            continue
+                        label = os.path.splitext(filename)[0]
+                        normalized = re.sub(r"[^a-z0-9]", "", label.lower())
+                        if normalized == wanted:
+                            return os.path.join(folder, filename)
+                        if wanted and (normalized.startswith(wanted) or wanted.startswith(normalized)) and len(normalized) >= 3:
+                            matches.append(os.path.join(folder, filename))
+            except OSError:
+                continue
+        return matches[0] if len(matches) == 1 else None
+
+    def _open_installed_app(self, app_name):
+        shortcut = self._find_installed_app_shortcut(app_name)
+        if not shortcut:
+            return f"I couldn't find a clear Start Menu shortcut for {app_name}. I didn't open anything."
+        if not self._confirm_action(f"Open the installed {app_name} desktop app"):
+            return f"Cancelled. {app_name} was not opened."
+        try:
+            os.startfile(shortcut)
+            return f"Opening the installed {app_name} app."
+        except OSError as exc:
+            return f"I found {app_name}, but Windows couldn't open it: {exc}"
+
+    def _press_keys(self, *keys):
+        """Send a short, fixed keyboard shortcut; never executes typed shell commands."""
+        import ctypes
+        user32 = ctypes.windll.user32
+        KEYUP = 0x0002
+        for key in keys:
+            user32.keybd_event(key, 0, 0, 0)
+        time.sleep(0.06)
+        for key in reversed(keys):
+            user32.keybd_event(key, 0, KEYUP, 0)
+
+    def _handle_window_command(self, command):
+        VK_CONTROL, VK_SHIFT = 0x11, 0x10
+        VK_MENU, VK_TAB, VK_W, VK_T = 0x12, 0x09, 0x57, 0x54
+        VK_LWIN, VK_UP, VK_DOWN, VK_F4 = 0x5B, 0x26, 0x28, 0x73
+        if command == "switch window":
+            self._press_keys(VK_MENU, VK_TAB)
+            return "Switching to the next open window."
+        if command == "previous window":
+            self._press_keys(VK_MENU, VK_SHIFT, VK_TAB)
+            return "Switching to the previous open window."
+        if command == "show all windows":
+            self._press_keys(VK_LWIN, VK_TAB)
+            return "Showing Windows Task View."
+        if command == "switch tab":
+            self._press_keys(VK_CONTROL, VK_TAB)
+            return "Switching to the next tab."
+        if command == "previous tab":
+            self._press_keys(VK_CONTROL, VK_SHIFT, VK_TAB)
+            return "Switching to the previous tab."
+        if command == "new tab":
+            self._press_keys(VK_CONTROL, VK_T)
+            return "Opening a new tab."
+        if command == "close tab":
+            if not self._confirm_action("Close the current browser tab"):
+                return "Cancelled. The tab was not closed."
+            self._press_keys(VK_CONTROL, VK_W)
+            return "Closing the current tab."
+        if command == "minimize window":
+            self._press_keys(VK_LWIN, VK_DOWN)
+            return "Minimizing the current window."
+        if command == "maximize window":
+            self._press_keys(VK_LWIN, VK_UP)
+            return "Maximizing the current window."
+        if command == "close window":
+            if not self._confirm_action("Close the current window"):
+                return "Cancelled. The window was not closed."
+            self._press_keys(VK_MENU, VK_F4)
+            return "Closing the current window."
+        return None
+
     def _launch_roblox(self):
         try:
             os.startfile("roblox-player:")
@@ -423,6 +526,17 @@ class JarvisApp:
 
     def _handle_local_command(self, text):
         command = self._normalize_command(text)
+        window_result = self._handle_window_command(command)
+        if window_result is not None:
+            return window_result
+        app_match = re.match(r"^(?:open|launch|start|switch to)\s+(.+?)(?:\s+app)?$", command)
+        fixed_commands = {"open notepad", "open calculator", "open explorer", "open paint",
+                          "open discord", "open task manager", "open settings", "open downloads",
+                          "open documents", "open browser", "open youtube", "open roblox"}
+        if app_match and command not in fixed_commands:
+            requested_app = app_match.group(1).strip()
+            if requested_app and requested_app not in ("a new tab", "the browser", "google"):
+                return self._open_installed_app(requested_app)
         app_actions = {
             "open notepad": ("Notepad", ["notepad.exe"]),
             "open calculator": ("Calculator", ["calc.exe"]),
