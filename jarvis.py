@@ -38,6 +38,8 @@ ALIASES = {
     "open chrome": "open browser", "open google": "open browser",
     "open downloads folder": "open downloads", "show downloads": "open downloads",
     "open documents folder": "open documents", "show documents": "open documents",
+    "open this code": "open discord", "open dis cord": "open discord",
+    "open disk cord": "open discord", "open discord app": "open discord",
 }
 SYSTEM_PROMPT = """You are JARVIS, a concise local Windows assistant.
 You run locally through Ollama. Answer clearly and helpfully.
@@ -195,12 +197,19 @@ class JarvisApp:
         segments, _ = self.whisper.transcribe(
             prepared,
             language="en",
-            beam_size=2,
+            beam_size=3,
             vad_filter=not wake_mode,
             condition_on_previous_text=False,
             no_speech_threshold=0.55,
             log_prob_threshold=-1.0,
             temperature=0.0,
+            initial_prompt=(
+                "JARVIS. Windows app names: Discord, Roblox, OBS Studio, "
+                "Google Chrome, Microsoft Edge, Notepad, Calculator, "
+                "File Explorer, Paint, Task Manager, Steam. "
+                "Computer commands: open Discord, switch to Discord, "
+                "open Roblox, switch to Roblox."
+            ),
         )
         return " ".join(seg.text.strip() for seg in segments).strip()
 
@@ -296,6 +305,10 @@ class JarvisApp:
 
     def _normalize_command(self, text):
         cleaned = " ".join(text.lower().strip().split())
+        if any(phrase in cleaned for phrase in ("open this code", "open dis cord", "open disk cord")):
+            return "open discord"
+        if "discord" in cleaned and any(w in cleaned for w in ("open", "launch", "start", "switch")):
+            return "open discord"
         if "roblox" in cleaned and any(w in cleaned for w in ("open", "launch", "start")):
             return "open roblox"
         if cleaned in ALIASES:
@@ -332,6 +345,7 @@ class JarvisApp:
             "open calculator": ("Calculator", ["calc.exe"]),
             "open explorer": ("File Explorer", ["explorer.exe"]),
             "open paint": ("Microsoft Paint", ["mspaint.exe"]),
+            "open discord": ("Discord", ["cmd", "/c", "start", "", "https://discord.com/app"]),
             "open task manager": ("Task Manager", ["taskmgr.exe"]),
             "open settings": ("Windows Settings", ["cmd", "/c", "start", "", "ms-settings:"]),
             "open downloads": ("Downloads folder", ["explorer.exe", os.path.join(os.path.expanduser("~"), "Downloads")]),
