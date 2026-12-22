@@ -166,6 +166,13 @@ class JarvisApp:
             pass
         return "I couldn't find Roblox installed on this Windows account. Install Roblox, then try again."
 
+    def _confirm_open(self, target):
+        """Require explicit approval before starting an app or opening a website."""
+        return messagebox.askyesno(
+            "JARVIS permission request",
+            f"JARVIS wants to open:\n\n{target}\n\nAllow this action?"
+        )
+
     def _handle_local_command(self, text):
         command = self._normalize_command(text)
         actions = {
@@ -174,10 +181,21 @@ class JarvisApp:
             "open explorer": ["explorer.exe"],
             "open browser": ["cmd", "/c", "start", "", "https://www.google.com"],
         }
-        if command == "open roblox": return self._launch_roblox()
+        if command == "open roblox":
+            if not self._confirm_open("Roblox"):
+                return "Cancelled. I did not open Roblox."
+            return self._launch_roblox()
         if command in actions:
+            target = {
+                "open notepad": "Notepad",
+                "open calculator": "Calculator",
+                "open explorer": "File Explorer",
+                "open browser": "Google in your default browser",
+            }[command]
+            if not self._confirm_open(target):
+                return f"Cancelled. I did not open {target}."
             subprocess.Popen(actions[command], shell=False)
-            return f"Opening {command.replace('open ', '')}."
+            return f"Opening {target}."
         return None
 
     def send_text(self):
