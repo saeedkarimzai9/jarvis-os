@@ -185,9 +185,45 @@ class JarvisApp:
                 counts.pop(item, None)
         self._save_learning_data()
 
+    def _run_diagnostics(self):
+        """Run read-only checks for JARVIS services; does not change PC settings."""
+        results = []
+        results.append(("Python", platform.python_version()))
+        results.append(("Speech model", "Loaded" if hasattr(self, "whisper") else "Still loading or unavailable"))
+        try:
+            response = requests.get("http://127.0.0.1:11434/api/tags", timeout=2)
+            response.raise_for_status()
+            model_names = [item.get("name", "") for item in response.json().get("models", [])]
+            model_state = "Ollama online"
+            if OLLAMA_MODEL not in model_names:
+                model_state += f"; configured model {OLLAMA_MODEL} not listed"
+            results.append(("Local AI", model_state))
+        except Exception as exc:
+            results.append(("Local AI", "Ollama not reachable (" + str(exc)[:100] + ")"))
+            self._record_diagnostic("ollama_health_check", str(exc))
+        try:
+            devices = sd.query_devices()
+            inputs = [d.get("name", "Unknown") for d in devices if d.get("max_input_channels", 0) > 0]
+            results.append(("Microphone", "Available: " + ", ".join(inputs[:3]) if inputs else "No input device detected"))
+        except Exception as exc:
+            results.append(("Microphone", "Check failed: " + str(exc)[:100]))
+            self._record_diagnostic("microphone_health_check", str(exc))
+        try:
+            os.makedirs(self.learning_dir, exist_ok=True)
+            probe = os.path.join(self.learning_dir, ".jarvis_write_test")
+            with open(probe, "w", encoding="utf-8") as file:
+                file.write("ok")
+            os.remove(probe)
+            results.append(("Local memory", "Readable and writable"))
+        except Exception as exc:
+            results.append(("Local memory", "Not writable: " + str(exc)[:100]))
+        return "JARVIS SYSTEM CHECK\\n" + "\\n".join(f"{name}: {value}" for name, value in results)
+
     def _handle_learning_command(self, text):
         cleaned = text.strip()
         lower = cleaned.lower()
+        if lower in ("system check", "run diagnostics", "check systems", "jarvis system check"):
+            return self._run_diagnostics()
         if lower.startswith(("remember that ", "remember ")):
             note = cleaned.split(" ", 1)[1].strip()
             if note.lower().startswith("that "):
