@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import platform
 import subprocess
 import threading
@@ -56,6 +57,10 @@ class JarvisApp:
         self.root.minsize(720, 540)
         self.root.configure(bg=BG)
         self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self.learning_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+        self.learning_file = os.path.join(self.learning_dir, "jarvis_learning.json")
+        self.diagnostics_file = os.path.join(self.learning_dir, "diagnostics.jsonl")
+        self.learning_data = self._load_learning_data()
         self.busy = False
         self.recording = False
         self.audio_chunks = []
@@ -135,6 +140,90 @@ class JarvisApp:
         self.mic_button.pack(side="left")
         ttk.Label(outer, text="Voice wake-up is processed locally. The microphone can be paused at any time.",
                   style="Muted.TLabel").pack(anchor="w", pady=(9, 0))
+
+    def _load_learning_data(self):
+        """Load small local preferences and usage counters; never stores audio."""
+        os.makedirs(self.learning_dir, exist_ok=True)
+        try:
+            with open(self.learning_file, "r", encoding="utf-8") as file:
+                data = json.load(file)
+            if isinstance(data, dict):
+                data.setdefault("notes", [])
+                data.setdefault("command_counts", {})
+                data.setdefault("feedback", [])
+                return data
+        except (OSError, json.JSONDecodeError):
+            pass
+        return {"notes": [], "command_counts": {}, "feedback": []}
+
+    def _save_learning_data(self):
+        os.makedirs(self.learning_dir, exist_ok=True)
+        temp_path = self.learning_file + ".tmp"
+        with open(temp_path, "w", encoding="utf-8") as file:
+            json.dump(self.learning_data, file, ensure_ascii=False, indent=2)
+        os.replace(temp_path, self.learning_file)
+
+    def _record_diagnostic(self, kind, detail):
+        """Append a bounded, text-only diagnostic event. Microphone audio is never saved."""
+        try:
+            os.makedirs(self.learning_dir, exist_ok=True)
+            event = {"time": datetime.now().isoformat(timespec="seconds"),
+                     "type": str(kind)[:40], "detail": str(detail)[:700]}
+            with open(self.diagnostics_file, "a", encoding="utf-8") as file:
+                file.write(json.dumps(event, ensure_ascii=False) + "\\n")
+        except OSError:
+            pass
+
+    def _record_command_use(self, text):
+        key = " ".join(text.lower().split())[:100]
+        counts = self.learning_data.setdefault("command_counts", {})
+        counts[key] = int(counts.get(key, 0)) + 1
+        # Keep the profile small and local.
+        if len(counts) > 100:
+            least_used = sorted(counts, key=counts.get)[:len(counts) - 100]
+            for item in least_used:
+                counts.pop(item, None)
+        self._save_learning_data()
+
+    def _handle_learning_command(self, text):
+        cleaned = text.strip()
+        lower = cleaned.lower()
+        if lower.startswith(("remember that ", "remember ")):
+            note = cleaned.split(" ", 1)[1].strip()
+            if note.lower().startswith("that "):
+                note = note[5:].strip()
+            if not note:
+                return "Tell me what you want me to remember."
+            notes = self.learning_data.setdefault("notes", [])
+            notes.append({"text": note[:400], "saved": datetime.now().isoformat(timespec="seconds")})
+            self.learning_data["notes"] = notes[-50:]
+            self._save_learning_data()
+            return "Saved that preference in my local learning file. You can inspect or delete data\\\\jarvis_learning.json."
+        if lower in ("what have you learned", "show what you learned", "show my preferences"):
+            notes = self.learning_data.get("notes", [])
+            if not notes:
+                return "I haven't saved any preferences yet. Say: remember that I prefer short answers."
+            return "Here is what I have saved locally:\\n" + "\\n".join("• " + n.get("text", "") for n in notes[-15:])
+        if lower in ("review yourself", "review your performance", "how are you improving", "improve yourself"):
+            counts = self.learning_data.get("command_counts", {})
+            top = sorted(counts.items(), key=lambda item: item[1], reverse=True)[:8]
+            feedback = self.learning_data.get("feedback", [])
+            summary = [f"Commands tracked: {sum(counts.values())}",
+                       f"Saved preferences: {len(self.learning_data.get('notes', []))}",
+                       f"Feedback reports: {len(feedback)}"]
+            if top:
+                summary.append("Most-used requests: " + ", ".join(f"{name} ({count})" for name, count in top))
+            summary.append("I can learn preferences and track problems, but code upgrades are staged and must pass tests before they replace the app.")
+            return "\\n".join(summary)
+        if lower in ("that was wrong", "you made a mistake", "that didn't work", "that did not work"):
+            entry = {"time": datetime.now().isoformat(timespec="seconds"), "text": cleaned}
+            feedback = self.learning_data.setdefault("feedback", [])
+            feedback.append(entry)
+            self.learning_data["feedback"] = feedback[-50:]
+            self._save_learning_data()
+            self._record_diagnostic("user_feedback", cleaned)
+            return "I logged that feedback. Tell me what went wrong so I can record the specific problem."
+        return None
 
     def _append(self, who, text, tag):
         self.chat.configure(state="normal")
@@ -576,6 +665,12 @@ class JarvisApp:
         if not text or self.busy:
             return
         self._append("YOU", text, "user")
+        self._record_command_use(text)
+        learning_result = self._handle_learning_command(text)
+        if learning_result is not None:
+            self._append("JARVIS", learning_result, "jarvis")
+            threading.Thread(target=self._speak, args=(learning_result,), daemon=True).start()
+            return
         action_result = self._handle_local_command(text)
         if action_result is not None:
             self._append("JARVIS", action_result, "jarvis")
@@ -601,6 +696,7 @@ class JarvisApp:
             answer = response.json()["message"]["content"].strip()
             self.messages.append({"role": "assistant", "content": answer})
         except Exception as exc:
+            self._record_diagnostic("ollama_error", str(exc))
             if self.messages and self.messages[-1].get("role") == "user":
                 self.messages.pop()
             answer = f"I couldn't reach Ollama. Check that Ollama is running and {OLLAMA_MODEL} is installed. {exc}"
