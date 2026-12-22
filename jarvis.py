@@ -320,6 +320,89 @@ class JarvisApp:
         return messagebox.askyesno("JARVIS permission request",
             f"JARVIS wants permission to:\n\n{description}\n\nAllow this action?")
 
+    def _find_discord_installation(self):
+        """Find the installed Discord desktop app without launching a browser."""
+        local = os.environ.get("LOCALAPPDATA", "")
+        candidates = []
+        if local:
+            discord_root = os.path.join(local, "Discord")
+            update_exe = os.path.join(discord_root, "Update.exe")
+            if os.path.isfile(update_exe):
+                candidates.append((update_exe, ["--processStart", "Discord.exe"]))
+            app_dirs = []
+            if os.path.isdir(discord_root):
+                try:
+                    app_dirs = [
+                        os.path.join(discord_root, name, "Discord.exe")
+                        for name in os.listdir(discord_root)
+                        if name.lower().startswith("app-")
+                    ]
+                except OSError:
+                    pass
+            for exe in sorted(app_dirs, key=lambda p: os.path.getmtime(p) if os.path.isfile(p) else 0, reverse=True):
+                if os.path.isfile(exe):
+                    candidates.append((exe, []))
+
+        # Also check the user's and all-users' Start Menu shortcuts.
+        start_menu_dirs = [
+            os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
+            os.path.join(os.environ.get("PROGRAMDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
+        ]
+        for base in start_menu_dirs:
+            shortcut = os.path.join(base, "Discord.lnk") if base else ""
+            if shortcut and os.path.isfile(shortcut):
+                candidates.append((shortcut, []))
+            if base and os.path.isdir(base):
+                try:
+                    for root, dirs, files in os.walk(base):
+                        dirs[:] = [d for d in dirs if d.lower() not in ("node_modules",)]
+                        for filename in files:
+                            if filename.lower() == "discord.lnk":
+                                candidates.append((os.path.join(root, filename), []))
+                except OSError:
+                    pass
+
+        return candidates[0] if candidates else None
+
+    def _open_discord(self):
+        installed = self._find_discord_installation()
+        if installed:
+            choice = messagebox.askyesnocancel(
+                "Discord found on this PC",
+                "I found an installed Discord desktop app.\n\n"
+                "Yes = Open the installed Discord app\n"
+                "No = Open Discord in your browser\n"
+                "Cancel = Do nothing"
+            )
+            if choice is None:
+                return "Cancelled. Discord was not opened."
+            if choice:
+                if not self._confirm_action("Open the installed Discord desktop app"):
+                    return "Cancelled. Discord was not opened."
+                target, args = installed
+                if target.lower().endswith(".lnk"):
+                    os.startfile(target)
+                else:
+                    subprocess.Popen([target] + args, shell=False)
+                return "Opening the installed Discord app."
+            if not self._confirm_action("Open Discord in your default browser"):
+                return "Cancelled. Discord was not opened."
+            os.startfile("https://discord.com/app")
+            return "Opening Discord in your browser."
+
+        choice = messagebox.askyesnocancel(
+            "Discord desktop app not found",
+            "I couldn't find an installed Discord desktop app.\n\n"
+            "Yes = Open Discord in your browser\n"
+            "No or Cancel = Do nothing"
+        )
+        if choice:
+            if not self._confirm_action("Open Discord in your default browser"):
+                return "Cancelled. Discord was not opened."
+            os.startfile("https://discord.com/app")
+            return "Opening Discord in your browser."
+        return "Cancelled. No installed Discord app was found, so nothing was opened."
+
     def _launch_roblox(self):
         try:
             os.startfile("roblox-player:")
@@ -345,7 +428,7 @@ class JarvisApp:
             "open calculator": ("Calculator", ["calc.exe"]),
             "open explorer": ("File Explorer", ["explorer.exe"]),
             "open paint": ("Microsoft Paint", ["mspaint.exe"]),
-            "open discord": ("Discord", ["cmd", "/c", "start", "", "https://discord.com/app"]),
+            "open discord": ("Discord", None),
             "open task manager": ("Task Manager", ["taskmgr.exe"]),
             "open settings": ("Windows Settings", ["cmd", "/c", "start", "", "ms-settings:"]),
             "open downloads": ("Downloads folder", ["explorer.exe", os.path.join(os.path.expanduser("~"), "Downloads")]),
@@ -357,6 +440,8 @@ class JarvisApp:
             if not self._confirm_action("Open Roblox"):
                 return "Cancelled. Roblox was not opened."
             return self._launch_roblox()
+        if command == "open discord":
+            return self._open_discord()
         if command in app_actions:
             name, args = app_actions[command]
             if not self._confirm_action("Open " + name):
