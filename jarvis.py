@@ -196,6 +196,9 @@ class JarvisApp:
         return chat_id
 
     def _new_chat(self):
+        if self.busy:
+            self.status.set("Wait for the current reply before starting another chat.")
+            return
         self._new_chat_data()
         self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         self._refresh_chat_list()
@@ -215,11 +218,14 @@ class JarvisApp:
             title = self.chat_threads[chat_id].get("title", "Conversation")
             self.chat_list.insert("end", title[:25])
             if chat_id == self.active_chat_id:
-                index = len(self.chat_list_ids) - 1 - self.chat_list_ids.index(chat_id)
+                index = self.chat_list_ids.index(chat_id)
                 self.chat_list.selection_set(index)
                 self.chat_list.activate(index)
 
     def _select_chat(self, event=None):
+        if self.busy:
+            self._refresh_chat_list()
+            return
         selection = self.chat_list.curselection()
         if not selection:
             return
