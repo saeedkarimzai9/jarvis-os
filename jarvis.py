@@ -170,7 +170,7 @@ class JarvisApp:
             event = {"time": datetime.now().isoformat(timespec="seconds"),
                      "type": str(kind)[:40], "detail": str(detail)[:700]}
             with open(self.diagnostics_file, "a", encoding="utf-8") as file:
-                file.write(json.dumps(event, ensure_ascii=False) + "\\n")
+                file.write(json.dumps(event, ensure_ascii=False) + "\n")
         except OSError:
             pass
 
@@ -203,7 +203,7 @@ class JarvisApp:
             notes = self.learning_data.get("notes", [])
             if not notes:
                 return "I haven't saved any preferences yet. Say: remember that I prefer short answers."
-            return "Here is what I have saved locally:\\n" + "\\n".join("• " + n.get("text", "") for n in notes[-15:])
+            return "Here is what I have saved locally:\n" + "\n".join("• " + n.get("text", "") for n in notes[-15:])
         if lower in ("review yourself", "review your performance", "how are you improving", "improve yourself"):
             counts = self.learning_data.get("command_counts", {})
             top = sorted(counts.items(), key=lambda item: item[1], reverse=True)[:8]
@@ -214,7 +214,7 @@ class JarvisApp:
             if top:
                 summary.append("Most-used requests: " + ", ".join(f"{name} ({count})" for name, count in top))
             summary.append("I can learn preferences and track problems, but code upgrades are staged and must pass tests before they replace the app.")
-            return "\\n".join(summary)
+            return "\n".join(summary)
         if lower in ("that was wrong", "you made a mistake", "that didn't work", "that did not work"):
             entry = {"time": datetime.now().isoformat(timespec="seconds"), "text": cleaned}
             feedback = self.learning_data.setdefault("feedback", [])
