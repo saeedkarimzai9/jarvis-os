@@ -1,9 +1,12 @@
 import os
+import platform
 import subprocess
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 from difflib import get_close_matches
+from datetime import datetime
 
 import numpy as np
 import sounddevice as sd
@@ -11,131 +14,265 @@ import requests
 import pyttsx3
 from faster_whisper import WhisperModel
 
-APP_TITLE = "JARVIS 2.0"
+APP_TITLE = "J.A.R.V.I.S"
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 OLLAMA_MODEL = os.environ.get("JARVIS_MODEL", "qwen2.5-coder:7b")
 WHISPER_MODEL = os.environ.get("JARVIS_WHISPER_MODEL", "base.en")
 SAMPLE_RATE = 16000
+WAKE_CHUNK_SECONDS = 2.5
+COMMAND_SECONDS = 6
+
+BG = "#08111f"
+PANEL = "#101d30"
+PANEL_2 = "#14243a"
+ACCENT = "#28b8ff"
+TEXT = "#e8f3ff"
+MUTED = "#8ea6bd"
+GREEN = "#45dfad"
+RED = "#ff647c"
 
 ALIASES = {
-    "open road blocks": "open roblox",
-    "open row blocks": "open roblox",
-    "open woblox": "open roblox",
-    "open da browser": "open browser",
-    "open the browser": "open browser",
-    "open notepad": "open notepad",
-    "open note pad": "open notepad",
-    "open file explorer": "open explorer",
-    "show me da files": "open explorer",
+    "open road blocks": "open roblox", "open row blocks": "open roblox",
+    "open woblox": "open roblox", "open note pad": "open notepad",
+    "open file explorer": "open explorer", "show me da files": "open explorer",
+    "open chrome": "open browser", "open google": "open browser",
+    "open downloads folder": "open downloads", "show downloads": "open downloads",
+    "open documents folder": "open documents", "show documents": "open documents",
 }
-
 SYSTEM_PROMPT = """You are JARVIS, a concise local Windows assistant.
-You are running locally through Ollama. Answer clearly and helpfully.
+You run locally through Ollama. Answer clearly and helpfully.
 Do not claim you performed a computer action unless the app actually did it.
-If a request requires an action not supported by this version, explain that.
-Never ask for passwords, and never instruct the user to disable Windows security.
+You cannot execute arbitrary commands. Never ask for passwords or tell the user to disable Windows security.
 """
 
 class JarvisApp:
     def __init__(self, root):
         self.root = root
-        self.root.title(APP_TITLE)
-        self.root.geometry("760x560")
-        self.root.minsize(620, 460)
+        self.root.title("JARVIS 3.0")
+        self.root.geometry("940x660")
+        self.root.minsize(720, 540)
+        self.root.configure(bg=BG)
         self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self.busy = False
         self.recording = False
         self.audio_chunks = []
         self.stream = None
-        self.busy = False
-        self.status = tk.StringVar(value="Loading offline speech recognition…")
+        self.wake_enabled = True
+        self.wake_busy = False
+        self.closing = False
+        self.status = tk.StringVar(value="INITIALIZING • Loading speech engine")
+        self.wake_status = tk.StringVar(value="WAKE WORD: STARTING")
         self._build_ui()
         self.engine = pyttsx3.init()
         self.engine.setProperty("rate", 178)
         threading.Thread(target=self._load_whisper, daemon=True).start()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def _build_ui(self):
-        frame = ttk.Frame(self.root, padding=12)
-        frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="JARVIS 2.0", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="Local voice assistant • Whisper + Ollama", foreground="#666").pack(anchor="w", pady=(0, 8))
-        self.chat = tk.Text(frame, wrap="word", state="disabled", font=("Segoe UI", 10))
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("TFrame", background=BG)
+        style.configure("Panel.TFrame", background=PANEL)
+        style.configure("TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 10))
+        style.configure("Muted.TLabel", background=BG, foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("Title.TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 23, "bold"))
+        style.configure("Accent.TButton", background=ACCENT, foreground="#061321", borderwidth=0,
+                        padding=(15, 9), font=("Segoe UI", 10, "bold"))
+        style.map("Accent.TButton", background=[("active", "#73d4ff")])
+        style.configure("Dark.TButton", background=PANEL_2, foreground=TEXT, borderwidth=0,
+                        padding=(12, 9), font=("Segoe UI", 9, "bold"))
+        style.map("Dark.TButton", background=[("active", "#203955")])
+
+        outer = tk.Frame(self.root, bg=BG, padx=22, pady=18)
+        outer.pack(fill="both", expand=True)
+        header = tk.Frame(outer, bg=BG)
+        header.pack(fill="x", pady=(0, 15))
+        logo = tk.Frame(header, bg=BG)
+        logo.pack(side="left")
+        tk.Label(logo, text="◉", fg=ACCENT, bg=BG, font=("Segoe UI Symbol", 28)).pack(side="left", padx=(0, 10))
+        titles = tk.Frame(logo, bg=BG); titles.pack(side="left")
+        ttk.Label(titles, text="J.A.R.V.I.S", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(titles, text="LOCAL INTELLIGENCE • WINDOWS CONTROL", style="Muted.TLabel").pack(anchor="w")
+        self.wake_pill = tk.Label(header, textvariable=self.wake_status, bg=PANEL_2, fg=GREEN,
+                                  padx=13, pady=8, font=("Segoe UI", 9, "bold"))
+        self.wake_pill.pack(side="right", pady=8)
+
+        statusbar = tk.Frame(outer, bg=PANEL, padx=14, pady=10)
+        statusbar.pack(fill="x", pady=(0, 12))
+        tk.Label(statusbar, text="●", fg=GREEN, bg=PANEL, font=("Segoe UI", 12)).pack(side="left")
+        self.status_label = tk.Label(statusbar, textvariable=self.status, fg=MUTED, bg=PANEL,
+                                     font=("Segoe UI", 9))
+        self.status_label.pack(side="left", padx=8)
+        tk.Label(statusbar, text="MICROPHONE STANDBY / ACTIVE", fg=MUTED, bg=PANEL,
+                 font=("Segoe UI", 8, "bold")).pack(side="right")
+
+        chat_panel = tk.Frame(outer, bg=PANEL, padx=12, pady=12)
+        chat_panel.pack(fill="both", expand=True)
+        tk.Label(chat_panel, text="COMMUNICATION CHANNEL", bg=PANEL, fg=ACCENT,
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(0, 8))
+        self.chat = tk.Text(chat_panel, wrap="word", state="disabled", bg="#0b1727", fg=TEXT,
+                            insertbackground=TEXT, relief="flat", bd=0, padx=14, pady=12,
+                            font=("Segoe UI", 10), spacing1=4, spacing3=10)
         self.chat.pack(fill="both", expand=True)
-        self.chat.tag_configure("user", foreground="#1769aa")
-        self.chat.tag_configure("jarvis", foreground="#16803c")
-        row = ttk.Frame(frame); row.pack(fill="x", pady=10)
-        self.entry = ttk.Entry(row); self.entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.chat.tag_configure("user", foreground="#72cfff", font=("Segoe UI", 10, "bold"))
+        self.chat.tag_configure("jarvis", foreground=GREEN, font=("Segoe UI", 10, "bold"))
+        self.chat.tag_configure("body", foreground=TEXT)
+        self._append("JARVIS", "Systems online. Say “Jarvis, wake up” to give a voice command, or type below.", "jarvis")
+
+        controls = tk.Frame(outer, bg=BG)
+        controls.pack(fill="x", pady=(12, 0))
+        self.entry = tk.Entry(controls, bg=PANEL_2, fg=TEXT, insertbackground=TEXT, relief="flat",
+                              font=("Segoe UI", 11), bd=0)
+        self.entry.pack(side="left", fill="x", expand=True, ipady=12, padx=(0, 8))
         self.entry.bind("<Return>", lambda event: self.send_text())
-        ttk.Button(row, text="Send", command=self.send_text).pack(side="left", padx=(0, 8))
-        self.mic_button = ttk.Button(row, text="🎙 Start speaking", command=self.toggle_recording)
+        ttk.Button(controls, text="SEND  ➤", style="Accent.TButton", command=self.send_text).pack(side="left", padx=(0, 7))
+        self.wake_button = ttk.Button(controls, text="PAUSE WAKE", style="Dark.TButton", command=self.toggle_wake)
+        self.wake_button.pack(side="left", padx=(0, 7))
+        self.mic_button = ttk.Button(controls, text="PUSH TO TALK", style="Dark.TButton", command=self.toggle_recording)
         self.mic_button.pack(side="left")
-        ttk.Label(frame, textvariable=self.status).pack(anchor="w")
-        self._append("JARVIS", "Ready. Type a message or press Start speaking.", "jarvis")
+        ttk.Label(outer, text="Voice wake-up is processed locally. The microphone can be paused at any time.",
+                  style="Muted.TLabel").pack(anchor="w", pady=(9, 0))
 
     def _append(self, who, text, tag):
         self.chat.configure(state="normal")
-        self.chat.insert("end", f"{who}: {text}\n\n", tag)
+        self.chat.insert("end", who + "\n", tag)
+        self.chat.insert("end", text + "\n\n", "body")
         self.chat.see("end")
         self.chat.configure(state="disabled")
+
+    def _set_status(self, text):
+        self.root.after(0, lambda: self.status.set(text))
 
     def _load_whisper(self):
         try:
             self.whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-            self.root.after(0, lambda: self.status.set(f"Ready • Whisper {WHISPER_MODEL} • Ollama {OLLAMA_MODEL}"))
+            self._set_status(f"READY • Whisper {WHISPER_MODEL} • Ollama {OLLAMA_MODEL}")
+            self.root.after(0, self._wake_ready)
         except Exception as exc:
             error = str(exc)
-            self.root.after(0, lambda error=error: self.status.set("Whisper failed to load; see setup notes."))
-            self.root.after(0, lambda error=error: messagebox.showerror("Whisper error", error))
+            self._set_status("Speech engine failed to load")
+            self.root.after(0, lambda: messagebox.showerror("Speech engine error", error))
+
+    def _wake_ready(self):
+        if self.wake_enabled:
+            self.wake_status.set("● WAKE WORD: LISTENING")
+            self.wake_pill.configure(fg=GREEN)
+            threading.Thread(target=self._wake_loop, daemon=True).start()
+
+    def toggle_wake(self):
+        self.wake_enabled = not self.wake_enabled
+        if self.wake_enabled:
+            self.wake_button.configure(text="PAUSE WAKE")
+            if hasattr(self, "whisper") and not self.wake_busy:
+                self.wake_status.set("● WAKE WORD: LISTENING")
+                threading.Thread(target=self._wake_loop, daemon=True).start()
+        else:
+            self.wake_button.configure(text="RESUME WAKE")
+            self.wake_status.set("○ WAKE WORD: PAUSED")
+            self.wake_pill.configure(fg=RED)
+            self._set_status("Wake-word listening paused")
+
+    def _transcribe_audio(self, audio):
+        segments, _ = self.whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True)
+        return " ".join(seg.text.strip() for seg in segments).strip()
+
+    def _wake_loop(self):
+        if self.wake_busy or not self.wake_enabled or self.closing:
+            return
+        self.wake_busy = True
+        try:
+            while self.wake_enabled and not self.closing:
+                if self.busy or self.recording:
+                    time.sleep(0.3)
+                    continue
+                chunk = sd.rec(int(WAKE_CHUNK_SECONDS * SAMPLE_RATE), samplerate=SAMPLE_RATE,
+                               channels=1, dtype="float32")
+                sd.wait()
+                if not self.wake_enabled or self.closing:
+                    break
+                text = self._transcribe_audio(chunk.flatten()).lower()
+                normalized = " ".join(text.replace(",", " ").replace(".", " ").split())
+                wake_detected = ("jarvis" in normalized and any(x in normalized for x in
+                    ("wake up", "wake", "hey jarvis", "hello jarvis")))
+                if wake_detected:
+                    self._set_status("WAKE WORD DETECTED • Listening for your command")
+                    self.root.after(0, lambda: self.wake_status.set("● JARVIS: AWAKE"))
+                    self.root.after(0, lambda: self.wake_pill.configure(fg=ACCENT))
+                    self._speak("I'm listening.")
+                    command_audio = sd.rec(int(COMMAND_SECONDS * SAMPLE_RATE), samplerate=SAMPLE_RATE,
+                                           channels=1, dtype="float32")
+                    sd.wait()
+                    command = self._transcribe_audio(command_audio.flatten())
+                    if command:
+                        command = command.strip()
+                        self.root.after(0, lambda command=command: self._process_message(command))
+                    self._set_status("READY • Say “Jarvis, wake up”")
+                    self.root.after(0, lambda: self.wake_status.set("● WAKE WORD: LISTENING"))
+                    self.root.after(0, lambda: self.wake_pill.configure(fg=GREEN))
+        except Exception as exc:
+            error = str(exc)
+            self._set_status("Microphone issue: " + error[:100])
+            self.root.after(0, lambda: self.wake_status.set("○ WAKE WORD: MIC ERROR"))
+            self.root.after(0, lambda: self.wake_pill.configure(fg=RED))
+        finally:
+            self.wake_busy = False
+            if self.wake_enabled and not self.closing and hasattr(self, "whisper"):
+                # Restart after a pause or a temporary microphone interruption.
+                self.root.after(1200, lambda: threading.Thread(target=self._wake_loop, daemon=True).start()
+                                if self.wake_enabled and not self.wake_busy else None)
 
     def toggle_recording(self):
-        if self.busy: return
+        if self.busy:
+            return
         if not hasattr(self, "whisper"):
-            messagebox.showinfo("Please wait", "Whisper is still loading."); return
+            messagebox.showinfo("Please wait", "Speech recognition is still loading.")
+            return
         if not self.recording:
-            self.audio_chunks = []; self.recording = True
-            self.mic_button.configure(text="■ Stop recording")
-            self.status.set("Listening… press Stop recording when finished.")
+            self.audio_chunks = []
+            self.recording = True
+            self.mic_button.configure(text="STOP RECORDING")
+            self.status.set("Recording your message…")
             try:
-                self.stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=self._audio_callback)
+                self.stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                                             callback=self._audio_callback)
                 self.stream.start()
             except Exception as exc:
-                self.recording = False; self.mic_button.configure(text="🎙 Start speaking")
+                self.recording = False
+                self.mic_button.configure(text="PUSH TO TALK")
                 messagebox.showerror("Microphone error", str(exc))
         else:
             self.recording = False
             if self.stream:
                 self.stream.stop(); self.stream.close(); self.stream = None
-            self.mic_button.configure(text="🎙 Start speaking")
-            self.status.set("Transcribing…")
+            self.mic_button.configure(text="PUSH TO TALK")
             audio = np.concatenate(self.audio_chunks).flatten() if self.audio_chunks else np.array([], dtype=np.float32)
-            threading.Thread(target=self._transcribe, args=(audio,), daemon=True).start()
+            threading.Thread(target=self._manual_transcribe, args=(audio,), daemon=True).start()
 
     def _audio_callback(self, indata, frames, time_info, status):
         self.audio_chunks.append(indata.copy())
 
-    def _transcribe(self, audio):
+    def _manual_transcribe(self, audio):
         try:
             if len(audio) < SAMPLE_RATE // 2:
-                self.root.after(0, lambda: self.status.set("Recording was too short.")); return
-            segments, info = self.whisper.transcribe(audio, language="en", beam_size=5, vad_filter=True)
-            recognized = " ".join(seg.text.strip() for seg in segments).strip()
-            self.root.after(0, lambda recognized=recognized: self._use_transcription(recognized))
+                self._set_status("Recording was too short")
+                return
+            recognized = self._transcribe_audio(audio)
+            self.root.after(0, lambda: self._process_message(recognized) if recognized else self.status.set("I didn't catch that."))
         except Exception as exc:
-            error = str(exc)
-            self.root.after(0, lambda error=error: self.status.set(f"Transcription error: {error}"))
-
-    def _use_transcription(self, text):
-        if not text:
-            self.status.set("I didn't catch that. Try again."); return
-        self.entry.delete(0, "end"); self.entry.insert(0, text)
-        self.status.set("Speech recognized. Press Send to continue.")
+            self._set_status("Transcription error: " + str(exc)[:120])
 
     def _normalize_command(self, text):
         cleaned = " ".join(text.lower().strip().split())
-        if "roblox" in cleaned and any(word in cleaned for word in ("open", "launch", "start")):
+        if "roblox" in cleaned and any(w in cleaned for w in ("open", "launch", "start")):
             return "open roblox"
-        if cleaned in ALIASES: return ALIASES[cleaned]
+        if cleaned in ALIASES:
+            return ALIASES[cleaned]
         match = get_close_matches(cleaned, ALIASES.keys(), n=1, cutoff=0.82)
         return ALIASES[match[0]] if match else cleaned
+
+    def _confirm_action(self, description):
+        return messagebox.askyesno("JARVIS permission request",
+            f"JARVIS wants permission to:\n\n{description}\n\nAllow this action?")
 
     def _launch_roblox(self):
         try:
@@ -143,91 +280,110 @@ class JarvisApp:
             return "Launching Roblox."
         except OSError:
             pass
-        local_app_data = os.environ.get("LOCALAPPDATA", "")
-        versions_dir = os.path.join(local_app_data, "Roblox", "Versions")
-        player_files = []
+        versions_dir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Roblox", "Versions")
+        players = []
         if os.path.isdir(versions_dir):
             for folder in os.listdir(versions_dir):
                 candidate = os.path.join(versions_dir, folder, "RobloxPlayerBeta.exe")
-                if os.path.isfile(candidate): player_files.append(candidate)
-        if player_files:
-            newest_player = max(player_files, key=os.path.getmtime)
-            subprocess.Popen([newest_player], shell=False)
-            return "Launching the installed Roblox Player."
-        try:
-            result = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 "$app = Get-StartApps | Where-Object { $_.Name -match 'Roblox' } | Select-Object -First 1; "
-                 "if ($app) { Start-Process ('shell:AppsFolder\\' + $app.AppID); exit 0 } else { exit 1 }"],
-                capture_output=True, text=True, timeout=15
-            )
-            if result.returncode == 0: return "Launching the Roblox app."
-        except (OSError, subprocess.SubprocessError):
-            pass
-        return "I couldn't find Roblox installed on this Windows account. Install Roblox, then try again."
-
-    def _confirm_open(self, target):
-        """Require explicit approval before starting an app or opening a website."""
-        return messagebox.askyesno(
-            "JARVIS permission request",
-            f"JARVIS wants to open:\n\n{target}\n\nAllow this action?"
-        )
+                if os.path.isfile(candidate):
+                    players.append(candidate)
+        if players:
+            subprocess.Popen([max(players, key=os.path.getmtime)], shell=False)
+            return "Launching Roblox Player."
+        return "I couldn't find Roblox installed."
 
     def _handle_local_command(self, text):
         command = self._normalize_command(text)
-        actions = {
-            "open notepad": ["notepad.exe"],
-            "open calculator": ["calc.exe"],
-            "open explorer": ["explorer.exe"],
-            "open browser": ["cmd", "/c", "start", "", "https://www.google.com"],
+        app_actions = {
+            "open notepad": ("Notepad", ["notepad.exe"]),
+            "open calculator": ("Calculator", ["calc.exe"]),
+            "open explorer": ("File Explorer", ["explorer.exe"]),
+            "open paint": ("Microsoft Paint", ["mspaint.exe"]),
+            "open task manager": ("Task Manager", ["taskmgr.exe"]),
+            "open settings": ("Windows Settings", ["cmd", "/c", "start", "", "ms-settings:"]),
+            "open downloads": ("Downloads folder", ["explorer.exe", os.path.join(os.path.expanduser("~"), "Downloads")]),
+            "open documents": ("Documents folder", ["explorer.exe", os.path.join(os.path.expanduser("~"), "Documents")]),
+            "open browser": ("Google in your default browser", ["cmd", "/c", "start", "", "https://www.google.com"]),
+            "open youtube": ("YouTube website", ["cmd", "/c", "start", "", "https://www.youtube.com"]),
         }
         if command == "open roblox":
-            if not self._confirm_open("Roblox"):
-                return "Cancelled. I did not open Roblox."
+            if not self._confirm_action("Open Roblox"):
+                return "Cancelled. Roblox was not opened."
             return self._launch_roblox()
-        if command in actions:
-            target = {
-                "open notepad": "Notepad",
-                "open calculator": "Calculator",
-                "open explorer": "File Explorer",
-                "open browser": "Google in your default browser",
-            }[command]
-            if not self._confirm_open(target):
-                return f"Cancelled. I did not open {target}."
-            subprocess.Popen(actions[command], shell=False)
-            return f"Opening {target}."
+        if command in app_actions:
+            name, args = app_actions[command]
+            if not self._confirm_action("Open " + name):
+                return "Cancelled. " + name + " was not opened."
+            subprocess.Popen(args, shell=False)
+            return "Opening " + name + "."
+        if command in ("show pc information", "show system information", "pc information"):
+            return (f"Windows PC: {platform.system()} {platform.release()} ({platform.machine()})\n"
+                    f"Computer: {platform.node()}\nProcessor: {platform.processor() or 'Not reported'}\n"
+                    f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        if command in ("go to sleep", "jarvis go to sleep", "sleep"):
+            self.root.after(0, self.toggle_wake if self.wake_enabled else lambda: None)
+            return "Going to standby. Say “Jarvis, wake up” after wake listening is resumed."
         return None
+
+    def _process_message(self, text):
+        text = text.strip()
+        if not text or self.busy:
+            return
+        self._append("YOU", text, "user")
+        action_result = self._handle_local_command(text)
+        if action_result is not None:
+            self._append("JARVIS", action_result, "jarvis")
+            threading.Thread(target=self._speak, args=(action_result,), daemon=True).start()
+            return
+        self.busy = True
+        self.status.set("THINKING LOCALLY • OLLAMA")
+        threading.Thread(target=self._ask_ollama, args=(text,), daemon=True).start()
 
     def send_text(self):
         text = self.entry.get().strip()
-        if not text or self.busy: return
-        self.entry.delete(0, "end"); self._append("You", text, "user")
-        action_result = self._handle_local_command(text)
-        if action_result:
-            self._append("JARVIS", action_result, "jarvis"); self._speak(action_result); return
-        self.busy = True; self.status.set("Thinking locally with Ollama…")
-        threading.Thread(target=self._ask_ollama, args=(text,), daemon=True).start()
+        if not text or self.busy:
+            return
+        self.entry.delete(0, "end")
+        self._process_message(text)
 
     def _ask_ollama(self, text):
         try:
             self.messages.append({"role": "user", "content": text})
-            response = requests.post(OLLAMA_URL, json={"model": OLLAMA_MODEL, "messages": self.messages, "stream": False}, timeout=180)
+            response = requests.post(OLLAMA_URL, json={"model": OLLAMA_MODEL, "messages": self.messages,
+                                    "stream": False}, timeout=180)
             response.raise_for_status()
             answer = response.json()["message"]["content"].strip()
             self.messages.append({"role": "assistant", "content": answer})
-            self.root.after(0, lambda answer=answer: self._finish_answer(answer))
         except Exception as exc:
-            if self.messages and self.messages[-1].get("role") == "user": self.messages.pop()
-            answer = f"I couldn't reach Ollama. Make sure Ollama is running and model '{OLLAMA_MODEL}' is installed. Details: {exc}"
-            self.root.after(0, lambda answer=answer: self._finish_answer(answer))
+            if self.messages and self.messages[-1].get("role") == "user":
+                self.messages.pop()
+            answer = f"I couldn't reach Ollama. Check that Ollama is running and {OLLAMA_MODEL} is installed. {exc}"
+        self.root.after(0, lambda answer=answer: self._finish_answer(answer))
 
     def _finish_answer(self, answer):
-        self._append("JARVIS", answer, "jarvis"); self.status.set("Ready."); self.busy = False
+        self._append("JARVIS", answer, "jarvis")
+        self.status.set("READY • Say “Jarvis, wake up”")
+        self.busy = False
         threading.Thread(target=self._speak, args=(answer,), daemon=True).start()
 
     def _speak(self, text):
-        try: self.engine.say(text); self.engine.runAndWait()
-        except Exception: pass
+        try:
+            self.engine.say(text)
+            self.engine.runAndWait()
+        except Exception:
+            pass
+
+    def close(self):
+        self.closing = True
+        self.wake_enabled = False
+        self.recording = False
+        try:
+            if self.stream:
+                self.stream.stop()
+                self.stream.close()
+        except Exception:
+            pass
+        self.root.destroy()
 
 if __name__ == "__main__":
     root = tk.Tk()
