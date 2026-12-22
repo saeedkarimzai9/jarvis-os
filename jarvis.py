@@ -59,6 +59,11 @@ class JarvisApp:
         self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         self.learning_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
         self.learning_file = os.path.join(self.learning_dir, "jarvis_learning.json")
+        self.chats_file = os.path.join(self.learning_dir, "chat_history.json")
+        self.chat_threads = self._load_chats()
+        self.active_chat_id = next(iter(self.chat_threads), None)
+        if not self.active_chat_id:
+            self._new_chat_data()
         self.diagnostics_file = os.path.join(self.learning_dir, "diagnostics.jsonl")
         self.learning_data = self._load_learning_data()
         self.busy = False
@@ -114,10 +119,26 @@ class JarvisApp:
         tk.Label(statusbar, text="MICROPHONE STANDBY / ACTIVE", fg=MUTED, bg=PANEL,
                  font=("Segoe UI", 8, "bold")).pack(side="right")
 
-        chat_panel = tk.Frame(outer, bg=PANEL, padx=12, pady=12)
-        chat_panel.pack(fill="both", expand=True)
-        tk.Label(chat_panel, text="COMMUNICATION CHANNEL", bg=PANEL, fg=ACCENT,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(0, 8))
+        chat_area = tk.Frame(outer, bg=BG)
+        chat_area.pack(fill="both", expand=True)
+        sidebar = tk.Frame(chat_area, bg=PANEL, width=190, padx=10, pady=12)
+        sidebar.pack(side="left", fill="y", padx=(0, 10))
+        sidebar.pack_propagate(False)
+        tk.Label(sidebar, text="CHATS", bg=PANEL, fg=ACCENT,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 8))
+        ttk.Button(sidebar, text="+ NEW CHAT", style="Dark.TButton",
+                   command=self._new_chat).pack(fill="x", pady=(0, 8))
+        self.chat_list = tk.Listbox(sidebar, bg="#0b1727", fg=TEXT, selectbackground="#1d5e85",
+                                    selectforeground="white", relief="flat", borderwidth=0,
+                                    highlightthickness=0, font=("Segoe UI", 9), activestyle="none")
+        self.chat_list.pack(fill="both", expand=True)
+        self.chat_list.bind("<<ListboxSelect>>", self._select_chat)
+
+        chat_panel = tk.Frame(chat_area, bg=PANEL, padx=12, pady=12)
+        chat_panel.pack(side="left", fill="both", expand=True)
+        self.chat_title = tk.Label(chat_panel, text="NEW CONVERSATION", bg=PANEL, fg=ACCENT,
+                                   font=("Segoe UI", 9, "bold"))
+        self.chat_title.pack(anchor="w", pady=(0, 8))
         self.chat = tk.Text(chat_panel, wrap="word", state="disabled", bg="#0b1727", fg=TEXT,
                             insertbackground=TEXT, relief="flat", bd=0, padx=14, pady=12,
                             font=("Segoe UI", 10), spacing1=4, spacing3=10)
@@ -125,7 +146,8 @@ class JarvisApp:
         self.chat.tag_configure("user", foreground="#72cfff", font=("Segoe UI", 10, "bold"))
         self.chat.tag_configure("jarvis", foreground=GREEN, font=("Segoe UI", 10, "bold"))
         self.chat.tag_configure("body", foreground=TEXT)
-        self._append("JARVIS", "Systems online. Say “Jayvis, wake up” or simply “Wake up” to give a voice command, or type below.", "jarvis")
+        self._refresh_chat_list()
+        self._render_active_chat()
 
         controls = tk.Frame(outer, bg=BG)
         controls.pack(fill="x", pady=(12, 0))
@@ -140,6 +162,108 @@ class JarvisApp:
         self.mic_button.pack(side="left")
         ttk.Label(outer, text="Voice wake-up is processed locally. The microphone can be paused at any time.",
                   style="Muted.TLabel").pack(anchor="w", pady=(9, 0))
+
+    def _load_chats(self):
+        os.makedirs(self.learning_dir, exist_ok=True)
+        try:
+            with open(self.chats_file, "r", encoding="utf-8") as file:
+                data = json.load(file)
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError):
+            pass
+        return {}
+
+    def _save_chats(self):
+        try:
+            os.makedirs(self.learning_dir, exist_ok=True)
+            temp = self.chats_file + ".tmp"
+            with open(temp, "w", encoding="utf-8") as file:
+                json.dump(self.chat_threads, file, ensure_ascii=False, indent=2)
+            os.replace(temp, self.chats_file)
+        except OSError as exc:
+            self._record_diagnostic("chat_history_save_error", str(exc))
+
+    def _new_chat_data(self):
+        chat_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
+        self.chat_threads[chat_id] = {
+            "title": "New conversation",
+            "created": datetime.now().isoformat(timespec="seconds"),
+            "messages": []
+        }
+        self.active_chat_id = chat_id
+        self._save_chats()
+        return chat_id
+
+    def _new_chat(self):
+        self._new_chat_data()
+        self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self._refresh_chat_list()
+        self._render_active_chat()
+        self.entry.focus_set()
+
+    def _refresh_chat_list(self):
+        if not hasattr(self, "chat_list"):
+            return
+        self.chat_list.delete(0, "end")
+        self.chat_list_ids = sorted(
+            self.chat_threads,
+            key=lambda key: self.chat_threads[key].get("created", ""),
+            reverse=True
+        )
+        for chat_id in self.chat_list_ids:
+            title = self.chat_threads[chat_id].get("title", "Conversation")
+            self.chat_list.insert("end", title[:25])
+            if chat_id == self.active_chat_id:
+                index = len(self.chat_list_ids) - 1 - self.chat_list_ids.index(chat_id)
+                self.chat_list.selection_set(index)
+                self.chat_list.activate(index)
+
+    def _select_chat(self, event=None):
+        selection = self.chat_list.curselection()
+        if not selection:
+            return
+        index = selection[0]
+        if index >= len(self.chat_list_ids):
+            return
+        self.active_chat_id = self.chat_list_ids[index]
+        history = self.chat_threads[self.active_chat_id].get("messages", [])
+        self.messages = [{"role": "system", "content": SYSTEM_PROMPT}] + list(history)
+        self._render_active_chat()
+
+    def _render_active_chat(self):
+        if not hasattr(self, "chat"):
+            return
+        thread = self.chat_threads.get(self.active_chat_id, {})
+        self.chat_title.configure(text=thread.get("title", "CONVERSATION").upper()[:45])
+        self.chat.configure(state="normal")
+        self.chat.delete("1.0", "end")
+        history = thread.get("messages", [])
+        if not history:
+            self.chat.insert("end", "JARVIS\n", "jarvis")
+            self.chat.insert("end", "Systems online. Start a conversation. Your chats are saved locally on this PC.\n\n", "body")
+        else:
+            for item in history:
+                role = item.get("role")
+                who, tag = ("YOU", "user") if role == "user" else ("JARVIS", "jarvis")
+                self.chat.insert("end", who + "\n", tag)
+                self.chat.insert("end", item.get("content", "") + "\n\n", "body")
+        self.chat.see("end")
+        self.chat.configure(state="disabled")
+
+    def _save_chat_line(self, role, content):
+        thread = self.chat_threads.get(self.active_chat_id)
+        if not thread:
+            return
+        history = thread.setdefault("messages", [])
+        history.append({"role": role, "content": str(content), "time": datetime.now().isoformat(timespec="seconds")})
+        thread["messages"] = history[-200:]
+        if role == "user" and thread.get("title") == "New conversation":
+            title = " ".join(str(content).split())[:28]
+            thread["title"] = title + ("…" if len(str(content)) > 28 else "")
+            self._refresh_chat_list()
+            self.chat_title.configure(text=thread["title"].upper()[:45])
+        self._save_chats()
 
     def _load_learning_data(self):
         """Load small local preferences and usage counters; never stores audio."""
@@ -701,18 +825,26 @@ class JarvisApp:
         if not text or self.busy:
             return
         self._append("YOU", text, "user")
+        self._save_chat_line("user", text)
         self._record_command_use(text)
         learning_result = self._handle_learning_command(text)
         if learning_result is not None:
             self._append("JARVIS", learning_result, "jarvis")
+            self._save_chat_line("assistant", learning_result)
             threading.Thread(target=self._speak, args=(learning_result,), daemon=True).start()
             return
         action_result = self._handle_local_command(text)
         if action_result is not None:
             self._append("JARVIS", action_result, "jarvis")
+            self._save_chat_line("assistant", action_result)
             threading.Thread(target=self._speak, args=(action_result,), daemon=True).start()
             return
         self.busy = True
+        self.messages = [{"role": "system", "content": SYSTEM_PROMPT}] + [
+            {"role": item.get("role"), "content": item.get("content", "")}
+            for item in self.chat_threads.get(self.active_chat_id, {}).get("messages", [])[:-1]
+            if item.get("role") in ("user", "assistant")
+        ]
         self.status.set("THINKING LOCALLY • OLLAMA")
         threading.Thread(target=self._ask_ollama, args=(text,), daemon=True).start()
 
@@ -745,6 +877,7 @@ class JarvisApp:
 
     def _finish_answer(self, answer):
         self._append("JARVIS", answer, "jarvis")
+        self._save_chat_line("assistant", answer)
         self.status.set("READY • Say “Jarvis, wake up”")
         self.busy = False
         threading.Thread(target=self._speak, args=(answer,), daemon=True).start()
