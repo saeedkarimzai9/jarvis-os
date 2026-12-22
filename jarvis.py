@@ -198,7 +198,7 @@ class JarvisApp:
             notes.append({"text": note[:400], "saved": datetime.now().isoformat(timespec="seconds")})
             self.learning_data["notes"] = notes[-50:]
             self._save_learning_data()
-            return "Saved that preference in my local learning file. You can inspect or delete data\\\\jarvis_learning.json."
+            return "Saved that preference in my local learning file. You can inspect or delete data/jarvis_learning.json."
         if lower in ("what have you learned", "show what you learned", "show my preferences"):
             notes = self.learning_data.get("notes", [])
             if not notes:
@@ -689,6 +689,11 @@ class JarvisApp:
 
     def _ask_ollama(self, text):
         try:
+            # Feed saved preferences into the local model on each request.
+            notes = [item.get("text", "") for item in self.learning_data.get("notes", []) if item.get("text")]
+            self.messages[0]["content"] = SYSTEM_PROMPT
+            if notes:
+                self.messages[0]["content"] += "\nUser preferences saved locally (follow when relevant):\n" + "\n".join("- " + note for note in notes[-15:])
             self.messages.append({"role": "user", "content": text})
             response = requests.post(OLLAMA_URL, json={"model": OLLAMA_MODEL, "messages": self.messages,
                                     "stream": False}, timeout=180)
