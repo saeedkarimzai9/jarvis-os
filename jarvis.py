@@ -53,13 +53,15 @@ class JarvisApp:
     def __init__(self, root):
         self.root = root
         self.root.title("JARVIS 5.0")
-        self.root.geometry("940x660")
-        self.root.minsize(720, 540)
+        self.root.geometry("1120x760")
+        self.root.minsize(820, 600)
         self.root.configure(bg=BG)
         self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         self.learning_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
         self.learning_file = os.path.join(self.learning_dir, "jarvis_learning.json")
         self.chats_file = os.path.join(self.learning_dir, "chat_history.json")
+        self.settings_file = os.path.join(self.learning_dir, "settings.json")
+        self.settings = self._load_settings()
         self.chat_threads = self._load_chats()
         self.active_chat_id = next(iter(self.chat_threads), None)
         if not self.active_chat_id:
@@ -133,19 +135,32 @@ class JarvisApp:
                                     highlightthickness=0, font=("Segoe UI", 9), activestyle="none")
         self.chat_list.pack(fill="both", expand=True)
         self.chat_list.bind("<<ListboxSelect>>", self._select_chat)
+        ttk.Button(sidebar, text="⚙ PERSONALITY", style="Dark.TButton",
+                   command=self._open_personality_settings).pack(fill="x", pady=(10, 0))
 
-        chat_panel = tk.Frame(chat_area, bg=PANEL, padx=12, pady=12)
+        chat_panel = tk.Frame(chat_area, bg=BG, padx=22, pady=16)
         chat_panel.pack(side="left", fill="both", expand=True)
-        self.chat_title = tk.Label(chat_panel, text="NEW CONVERSATION", bg=PANEL, fg=ACCENT,
-                                   font=("Segoe UI", 9, "bold"))
-        self.chat_title.pack(anchor="w", pady=(0, 8))
-        self.chat = tk.Text(chat_panel, wrap="word", state="disabled", bg="#0b1727", fg=TEXT,
-                            insertbackground=TEXT, relief="flat", bd=0, padx=14, pady=12,
-                            font=("Segoe UI", 10), spacing1=4, spacing3=10)
+        top_line = tk.Frame(chat_panel, bg=BG)
+        top_line.pack(fill="x", pady=(0, 14))
+        self.chat_title = tk.Label(top_line, text="NEW CONVERSATION", bg=BG, fg=TEXT,
+                                   font=("Segoe UI", 13, "bold"))
+        self.chat_title.pack(side="left")
+        tk.Label(top_line, text="LOCAL MODEL  •  QWEN", bg=BG, fg=MUTED,
+                 font=("Segoe UI", 8, "bold")).pack(side="right")
+        self.chat = tk.Text(chat_panel, wrap="word", state="disabled", bg=BG, fg=TEXT,
+                            insertbackground=TEXT, relief="flat", bd=0, padx=18, pady=14,
+                            font=("Segoe UI", 11), spacing1=5, spacing3=12)
         self.chat.pack(fill="both", expand=True)
-        self.chat.tag_configure("user", foreground="#72cfff", font=("Segoe UI", 10, "bold"))
-        self.chat.tag_configure("jarvis", foreground=GREEN, font=("Segoe UI", 10, "bold"))
-        self.chat.tag_configure("body", foreground=TEXT)
+        self.chat.tag_configure("user", foreground="#b8e6ff", background="#18334b",
+                                font=("Segoe UI", 10, "bold"), justify="right",
+                                lmargin1=180, lmargin2=180, rmargin=12, spacing1=12, spacing3=5)
+        self.chat.tag_configure("jarvis", foreground=GREEN, font=("Segoe UI", 10, "bold"),
+                                lmargin1=12, lmargin2=12, spacing1=12, spacing3=5)
+        self.chat.tag_configure("userbody", foreground=TEXT, background="#18334b",
+                                font=("Segoe UI", 11), lmargin1=180, lmargin2=180,
+                                rmargin=12, spacing1=2, spacing3=14)
+        self.chat.tag_configure("body", foreground=TEXT, font=("Segoe UI", 11),
+                                lmargin1=12, lmargin2=12, rmargin=90, spacing1=2, spacing3=16)
         self._refresh_chat_list()
         self._render_active_chat()
 
@@ -162,6 +177,75 @@ class JarvisApp:
         self.mic_button.pack(side="left")
         ttk.Label(outer, text="Voice wake-up is processed locally. The microphone can be paused at any time.",
                   style="Muted.TLabel").pack(anchor="w", pady=(9, 0))
+
+    def _load_settings(self):
+        try:
+            with open(self.settings_file, "r", encoding="utf-8") as file:
+                data = json.load(file)
+            value = int(data.get("personality", 0))
+            return {"personality": max(-1000, min(1000, value))}
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return {"personality": 0}
+
+    def _save_settings(self):
+        os.makedirs(self.learning_dir, exist_ok=True)
+        temp = self.settings_file + ".tmp"
+        with open(temp, "w", encoding="utf-8") as file:
+            json.dump(self.settings, file, indent=2)
+        os.replace(temp, self.settings_file)
+
+    def _personality_instruction(self):
+        value = int(self.settings.get("personality", 0))
+        if value <= -700:
+            style = "Very reserved, formal, concise, and strictly professional. Avoid jokes and expressive language."
+        elif value <= -250:
+            style = "Calm, direct, restrained, and professional. Keep humor low."
+        elif value < 250:
+            style = "Balanced, natural, clear, and helpful. Match the user's tone without overdoing it."
+        elif value < 700:
+            style = "Friendly, expressive, conversational, and lightly humorous when appropriate."
+        else:
+            style = "Highly energetic, playful, expressive, and creative, while remaining clear and respectful."
+        return f"Personality slider: {value} on a scale from -1000 to +1000. Response style: {style}"
+
+    def _open_personality_settings(self):
+        window = tk.Toplevel(self.root)
+        window.title("JARVIS Personality")
+        window.configure(bg=PANEL)
+        window.geometry("520x300")
+        window.resizable(False, False)
+        window.transient(self.root)
+        tk.Label(window, text="PERSONALITY SETTINGS", bg=PANEL, fg=TEXT,
+                 font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=22, pady=(20, 5))
+        tk.Label(window, text="Adjust how JARVIS communicates. Changes are saved on this PC.",
+                 bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", padx=22)
+        value_var = tk.IntVar(value=int(self.settings.get("personality", 0)))
+        value_label = tk.Label(window, text=str(value_var.get()), bg=PANEL, fg=ACCENT,
+                               font=("Segoe UI", 18, "bold"))
+        value_label.pack(pady=(18, 0))
+        def update_label(value):
+            value_label.configure(text=str(int(float(value))))
+        slider = tk.Scale(window, from_=-1000, to=1000, orient="horizontal",
+                          resolution=1, variable=value_var, command=update_label,
+                          showvalue=False, length=450, bg=PANEL, fg=TEXT,
+                          troughcolor="#263d55", highlightthickness=0,
+                          activebackground=ACCENT, bd=0)
+        slider.pack(padx=22, pady=8)
+        labels = tk.Frame(window, bg=PANEL)
+        labels.pack(fill="x", padx=28)
+        tk.Label(labels, text="−1000  Reserved", bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 8)).pack(side="left")
+        tk.Label(labels, text="Balanced  0", bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 8)).pack(side="left", expand=True)
+        tk.Label(labels, text="Expressive  +1000", bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 8)).pack(side="right")
+        def save_and_close():
+            self.settings["personality"] = max(-1000, min(1000, int(value_var.get())))
+            self._save_settings()
+            window.destroy()
+            self.status.set(f"Personality saved: {self.settings['personality']:+d}")
+        ttk.Button(window, text="SAVE PERSONALITY", style="Accent.TButton",
+                   command=save_and_close).pack(pady=18)
 
     def _load_chats(self):
         os.makedirs(self.learning_dir, exist_ok=True)
@@ -246,14 +330,17 @@ class JarvisApp:
         self.chat.delete("1.0", "end")
         history = thread.get("messages", [])
         if not history:
-            self.chat.insert("end", "JARVIS\n", "jarvis")
-            self.chat.insert("end", "Systems online. Start a conversation. Your chats are saved locally on this PC.\n\n", "body")
+            self.chat.insert("end", "◉  JARVIS\n", "jarvis")
+            self.chat.insert("end", "What would you like to work on?\n\nYour conversations are saved locally on this PC.", "body")
         else:
             for item in history:
                 role = item.get("role")
-                who, tag = ("YOU", "user") if role == "user" else ("JARVIS", "jarvis")
-                self.chat.insert("end", who + "\n", tag)
-                self.chat.insert("end", item.get("content", "") + "\n\n", "body")
+                if role == "user":
+                    self.chat.insert("end", "YOU\n", "user")
+                    self.chat.insert("end", item.get("content", "") + "\n\n", "userbody")
+                else:
+                    self.chat.insert("end", "◉  JARVIS\n", "jarvis")
+                    self.chat.insert("end", item.get("content", "") + "\n\n", "body")
         self.chat.see("end")
         self.chat.configure(state="disabled")
 
@@ -393,8 +480,12 @@ class JarvisApp:
 
     def _append(self, who, text, tag):
         self.chat.configure(state="normal")
-        self.chat.insert("end", who + "\n", tag)
-        self.chat.insert("end", text + "\n\n", "body")
+        if tag == "user":
+            self.chat.insert("end", "YOU\n", "user")
+            self.chat.insert("end", text + "\n\n", "userbody")
+        else:
+            self.chat.insert("end", "◉  JARVIS\n", "jarvis")
+            self.chat.insert("end", text + "\n\n", "body")
         self.chat.see("end")
         self.chat.configure(state="disabled")
 
@@ -865,7 +956,7 @@ class JarvisApp:
         try:
             # Feed saved preferences into the local model on each request.
             notes = [item.get("text", "") for item in self.learning_data.get("notes", []) if item.get("text")]
-            self.messages[0]["content"] = SYSTEM_PROMPT
+            self.messages[0]["content"] = SYSTEM_PROMPT + "\n" + self._personality_instruction()
             if notes:
                 self.messages[0]["content"] += "\nUser preferences saved locally (follow when relevant):\n" + "\n".join("- " + note for note in notes[-15:])
             self.messages.append({"role": "user", "content": text})
