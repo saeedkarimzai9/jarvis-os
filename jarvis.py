@@ -117,7 +117,7 @@ class JarvisApp:
         self.chat.tag_configure("user", foreground="#72cfff", font=("Segoe UI", 10, "bold"))
         self.chat.tag_configure("jarvis", foreground=GREEN, font=("Segoe UI", 10, "bold"))
         self.chat.tag_configure("body", foreground=TEXT)
-        self._append("JARVIS", "Systems online. Say “Jarvis, wake up” to give a voice command, or type below.", "jarvis")
+        self._append("JARVIS", "Systems online. Say “Jayvis, wake up” or simply “Wake up” to give a voice command, or type below.", "jarvis")
 
         controls = tk.Frame(outer, bg=BG)
         controls.pack(fill="x", pady=(12, 0))
@@ -192,8 +192,13 @@ class JarvisApp:
                     break
                 text = self._transcribe_audio(chunk.flatten()).lower()
                 normalized = " ".join(text.replace(",", " ").replace(".", " ").split())
-                wake_detected = ("jarvis" in normalized and any(x in normalized for x in
-                    ("wake up", "wake", "hey jarvis", "hello jarvis")))
+                # Do not require the user to pronounce the R in “Jarvis”. Whisper may
+                # hear “Jayvis” or “Javis”, and may occasionally miss the name entirely.
+                # Accept “wake up” on its own as the easiest wake phrase.
+                wake_names = ("jarvis", "jayvis", "javis", "jerv is", "jarviss", "jarvies")
+                has_name = any(name in normalized for name in wake_names)
+                wake_detected = ("wake up" in normalized or
+                                 (has_name and any(x in normalized for x in ("wake", "hey", "hello", "hi"))))
                 if wake_detected:
                     self._set_status("WAKE WORD DETECTED • Listening for your command")
                     self.root.after(0, lambda: self.wake_status.set("● JARVIS: AWAKE"))
