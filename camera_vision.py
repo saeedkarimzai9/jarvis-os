@@ -150,6 +150,15 @@ class CameraAssistant:
         self.question.insert(0, question)
         self.ask()
 
+    def ask_question(self, question):
+        """Allow JARVIS voice or text commands to ask about the active camera frame."""
+        if not self.running:
+            return False
+        self.question.delete(0, "end")
+        self.question.insert(0, question)
+        self.ask()
+        return True
+
     def ask(self):
         if not self.running or self.current_frame is None:
             messagebox.showinfo("Camera is off", "Press START CAMERA first. The camera requires your approval.", parent=self.window)
