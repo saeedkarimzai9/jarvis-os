@@ -425,7 +425,7 @@ class JarvisApp:
                 "JARVIS. Windows app names: Discord, Roblox, OBS Studio, "
                 "Google Chrome, Microsoft Edge, Notepad, Calculator, "
                 "File Explorer, Paint, Task Manager, Steam. "
-                "Computer commands: open installed apps, switch window, previous window, "
+                "Computer commands: open installed apps, open camera, camera assistant, switch window, previous window, "
                 "show all windows, switch tab, previous tab, new tab, close tab, "
                 "minimize window, maximize window, close window."
             ),
