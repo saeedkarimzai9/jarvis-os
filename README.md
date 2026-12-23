@@ -28,17 +28,16 @@ The chat Qwen model is approximately 4.7 GB. The optional camera vision model (`
 1. Install Python 3.11 or newer from https://www.python.org/downloads/ . During installation, enable **Add Python to PATH**.
 2. Install Ollama from https://ollama.com/download/windows .
 3. Extract the JARVIS ZIP into a normal folder, such as `C:\JARVIS`.
-4. Double-click `setup.bat` once to install the Python environment and dependencies.
-5. Double-click `setup_ai.bat` to check Ollama and install `qwen2.5-coder:7b` if it is missing. The script asks before downloading the model.
-6. Double-click `run.bat` to update and launch JARVIS.
+4. Double-click `setup_ai.bat` once to check Ollama and install `qwen2.5-coder:7b` if it is missing. The script asks before downloading the model.
+5. Double-click `run.bat`. It automatically creates the Python environment if needed, checks GitHub for updates, installs changed Python dependencies, and launches JARVIS.
 
-To enable the camera assistant on an existing installation, close JARVIS, double-click `run.bat` once to download the update, then double-click `setup.bat` to install the added camera packages. After setup finishes, double-click `run.bat` again.
+You do not normally need to run `setup.bat` after updates. `run.bat` now handles the Python environment and dependency installation automatically. Keep `setup.bat` as a manual repair option if the environment becomes damaged.
 
 If the Ollama service is not running, open the **Ollama** app from the Windows Start menu, then run `setup_ai.bat` again.
 
 ## Everyday use
 
-- Double-click `run.bat` to launch JARVIS. It checks GitHub for updates first.
+- Double-click `run.bat` to launch JARVIS. It checks GitHub for updates and automatically installs changed Python packages first.
 - Say **"Jarvis, wake up"**, then speak a command after JARVIS responds.
 - Use **PAUSE WAKE** to pause background microphone listening.
 - Use **PUSH TO TALK** when you want to activate the microphone manually.
