@@ -19,25 +19,32 @@ A local Windows desktop and voice assistant. JARVIS uses **Ollama + Qwen** for l
 - Windows 10 or 11, 64-bit.
 - Python 3.11 or newer.
 - Ollama for Windows.
-- Internet access for the first setup (Python packages, Whisper model, and the Qwen model download).
+- Internet access for first-time Python package, speech model, and AI model downloads.
 
-The chat Qwen model is approximately 4.7 GB. The optional camera vision model (`qwen2.5vl:3b`) is a separate multi-GB download; JARVIS asks before downloading it. Both models are downloaded separately by Ollama and are not included in the source ZIP.
+The chat Qwen model (`qwen2.5-coder:7b`) is approximately 4.7 GB. The optional camera vision model (`qwen2.5vl:3b`) is a separate multi-GB download. JARVIS asks before downloading either missing model. Models are downloaded by Ollama and are not included in the source ZIP.
 
 ## First-time setup
 
 1. Install Python 3.11 or newer from https://www.python.org/downloads/ . During installation, enable **Add Python to PATH**.
-2. Install Ollama from https://ollama.com/download/windows .
-3. Extract the JARVIS ZIP into a normal folder, such as `C:\JARVIS`.
-4. Double-click `setup_ai.bat` once to check Ollama and install `qwen2.5-coder:7b` if it is missing. The script asks before downloading the model.
-5. Double-click `run.bat`. It automatically creates the Python environment if needed, checks GitHub for updates, installs changed Python dependencies, and launches JARVIS.
+2. Install Ollama once from https://ollama.com/download/windows .
+3. Extract the JARVIS ZIP into a normal folder, such as `C:\\JARVIS`.
+4. Double-click `run.bat`.
 
-You do not normally need to run `setup.bat` after updates. `run.bat` now handles the Python environment and dependency installation automatically. Keep `setup.bat` as a manual repair option if the environment becomes damaged.
+That is the normal one-button workflow. `run.bat` automatically:
+- Creates JARVIS's Python virtual environment if it does not exist.
+- Checks GitHub for the latest JARVIS files.
+- Installs or updates Python packages when the requirements change.
+- Finds Ollama, starts its local service if it is not already running, and checks the chat model.
+- Offers to download the chat model if it is missing.
+- Starts JARVIS.
 
-If the Ollama service is not running, open the **Ollama** app from the Windows Start menu, then run `setup_ai.bat` again.
+You do not need to open Ollama manually or run `setup_ai.bat` for normal startup. The first-time installation of Python and Ollama themselves is still a separate step; JARVIS cannot run without those programs installed. Keep `setup.bat` as a manual repair option if the Python environment becomes damaged.
+
+The optional camera vision model is checked when you first ask JARVIS to analyze a camera frame. JARVIS asks before its multi-GB download. Webcam activation also remains permission-controlled.
 
 ## Everyday use
 
-- Double-click `run.bat` to launch JARVIS. It checks GitHub for updates and automatically installs changed Python packages first.
+- Double-click `run.bat` to launch JARVIS. It updates the app and prepares its local AI automatically.
 - Say **"Jarvis, wake up"**, then speak a command after JARVIS responds.
 - Use **PAUSE WAKE** to pause background microphone listening.
 - Use **PUSH TO TALK** when you want to activate the microphone manually.
