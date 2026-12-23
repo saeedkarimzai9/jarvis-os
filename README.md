@@ -1,29 +1,59 @@
-# JARVIS 3.0
+# JARVIS 5.0
 
-A local Windows voice assistant using faster-whisper for speech recognition and Ollama for local AI responses.
+A local Windows desktop and voice assistant. JARVIS uses **Ollama + Qwen** for local AI responses and **faster-whisper** for local speech recognition. It does not require a paid API key.
 
-## Install and launch
-1. Install Python 3.11 or newer.
-2. Install Ollama and make sure `qwen2.5-coder:7b` is available.
-3. Run `setup.bat` once.
-4. Double-click `run.bat`.
+## What is included
 
-The app checks GitHub for updates whenever it launches. It preserves the local virtual environment, speech models, and user data. Ollama must be running locally; if needed, start it with `ollama serve`.
+- JARVIS desktop console with text input and speech output.
+- Local AI chat through Ollama.
+- Wake phrase and push-to-talk voice input.
+- Windows app and folder actions with confirmation prompts.
+- Window and browser-tab shortcuts.
+- Local preferences, personality setting, and basic diagnostics.
+- Launch-time GitHub updater that preserves local settings, memory, models, logs, and the Python virtual environment.
+- Optional Windows sign-in startup shortcut.
 
-## Voice wake-up
-After Whisper finishes loading, JARVIS automatically enters wake-word standby. Say **"Jarvis, wake up"**, then speak your command after the spoken prompt. It listens for a short command window and processes it. Use **PAUSE WAKE** to stop background microphone listening or **RESUME WAKE** to enable it again. The microphone is used for local recognition; the wake phrase is not sent to a cloud service.
+## Requirements
 
-The wake listener uses the configured Whisper model on the CPU. On slower PCs, wake detection may take a few seconds. You can set `JARVIS_WHISPER_MODEL=tiny.en` in the environment to use a smaller, faster English model (it downloads the model the first time).
+- Windows 10 or 11, 64-bit.
+- Python 3.11 or newer.
+- Ollama for Windows.
+- Internet access for the first setup (Python packages, Whisper model, and the Qwen model download).
 
-## Supported direct commands
-- Open Roblox (including common speech variants such as "open road blocks")
-- Open Notepad, Calculator, File Explorer, Paint, Task Manager, or Windows Settings
-- Open Downloads or Documents
-- Open Google in the default browser or open YouTube
-- Show PC information
-- "Jarvis, go to sleep" pauses wake listening
+The Qwen model is approximately 4.7 GB. It is downloaded separately by Ollama and is not included in the source ZIP.
 
-JARVIS asks for confirmation before opening applications, folders, or websites. General questions are sent to the local Ollama model. It does not execute arbitrary shell commands.
+## First-time setup
 
-## Local data and safety
-The updater preserves `.venv`, `models`, `jarvis_memory.json`, `settings.json`, `.env`, `data`, and `logs`. It does not delete personal files. Never put passwords or API keys in chat.
+1. Install Python 3.11 or newer from https://www.python.org/downloads/ . During installation, enable **Add Python to PATH**.
+2. Install Ollama from https://ollama.com/download/windows .
+3. Extract the JARVIS ZIP into a normal folder, such as `C:\JARVIS`.
+4. Double-click `setup.bat` once to install the Python environment and dependencies.
+5. Double-click `setup_ai.bat` to check Ollama and install `qwen2.5-coder:7b` if it is missing. The script asks before downloading the model.
+6. Double-click `run.bat` to update and launch JARVIS.
+
+If the Ollama service is not running, open the **Ollama** app from the Windows Start menu, then run `setup_ai.bat` again.
+
+## Everyday use
+
+- Double-click `run.bat` to launch JARVIS. It checks GitHub for updates first.
+- Say **"Jarvis, wake up"**, then speak a command after JARVIS responds.
+- Use **PAUSE WAKE** to pause background microphone listening.
+- Use **PUSH TO TALK** when you want to activate the microphone manually.
+- Type questions into the command box for local Qwen responses.
+
+On slower computers, set `JARVIS_WHISPER_MODEL=tiny.en` in Windows environment variables to use a smaller English speech model. The selected Whisper model downloads the first time it is used.
+
+## Optional Windows startup
+
+- Run `enable_startup.bat` to start JARVIS after you sign in to Windows.
+- Run `disable_startup.bat` to remove the startup shortcut.
+
+Startup runs JARVIS minimized. It does not start before Windows sign-in.
+
+## Local files and privacy
+
+JARVIS stores its learning notes, preferences, and diagnostics locally in the `data` folder. The microphone audio is used for local recognition and is not saved as a recording by the wake listener. Ollama runs on your PC at `http://127.0.0.1:11434`.
+
+The updater preserves `.venv`, `models`, `data`, `logs`, `.env`, and local settings/memory files. It updates application source files from this repository. If the update check fails, it continues with the installed version.
+
+JARVIS asks for confirmation before supported desktop actions. It does not provide unrestricted arbitrary shell-command execution. Keep Windows security features enabled.
