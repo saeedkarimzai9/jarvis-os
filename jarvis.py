@@ -800,6 +800,16 @@ class JarvisApp:
         self._append("YOU", text, "user")
         self.messages.append({"role": "user", "content": text})
         self._record_command_use(text)
+        camera_window = getattr(self, "camera_window", None)
+        visual_cues = ("what am i looking at", "what am i holding", "what is this",
+                       "what's this", "identify this", "describe this", "read the label",
+                       "read label", "what's in it", "what is in it", "what does this say",
+                       "what color", "what colour")
+        if camera_window is not None and getattr(camera_window, "running", False) and any(
+                cue in text.lower() for cue in visual_cues):
+            self._append("JARVIS", "Analyzing the current camera frame…", "jarvis")
+            camera_window.ask_question(text)
+            return
         learning_result = self._handle_learning_command(text)
         if learning_result is not None:
             self._append("JARVIS", learning_result, "jarvis")
