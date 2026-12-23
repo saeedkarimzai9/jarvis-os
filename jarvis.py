@@ -917,6 +917,12 @@ class JarvisApp:
         self.closing = True
         self.wake_enabled = False
         self.recording = False
+        camera_window = getattr(self, "camera_window", None)
+        if camera_window is not None:
+            try:
+                camera_window.close()
+            except Exception:
+                pass
         try:
             if self.stream:
                 self.stream.stop()
