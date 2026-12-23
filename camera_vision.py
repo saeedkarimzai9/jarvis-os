@@ -95,7 +95,7 @@ class CameraAssistant:
         if self.running:
             return
         if not messagebox.askyesno("Camera permission",
-                "Allow JARVIS to activate your webcam now?\\n\\nThe camera stays off until you approve. "
+                "Allow JARVIS to activate your webcam now?\n\nThe camera stays off until you approve. "
                 "You can stop it at any time. Images are only sent to your local Ollama service when you press ANALYZE FRAME.",
                 parent=self.window):
             return
@@ -138,7 +138,7 @@ class CameraAssistant:
             self.cap.release()
             self.cap = None
         self.current_frame = None
-        self.preview.configure(image="", text="Camera is off.\\nPress START CAMERA when you are ready.")
+        self.preview.configure(image="", text="Camera is off.\nPress START CAMERA when you are ready.")
         self.photo = None
         self.camera_status.configure(text="● CAMERA OFF", fg="#ff647c")
         self.start_button.configure(state="normal")
@@ -178,7 +178,6 @@ class CameraAssistant:
             names = [m.get("name", "") for m in response.json().get("models", [])]
             installed = any(n == VISION_MODEL or n.startswith(VISION_MODEL + "-") for n in names)
             if not installed:
-                allowed = self.window.after(0, lambda: None)
                 # Ask on the Tk thread and wait for the user's decision.
                 decision = {"value": False}
                 event = threading.Event()
@@ -205,7 +204,7 @@ class CameraAssistant:
                 "from remaining colors, design and text, but clearly mark it as a guess and give confidence. "
                 "Never invent ingredients, nutrition facts, allergens or product claims. If the ingredients panel "
                 "is not visible or readable, say that and ask the user to turn the item to that side. "
-                "Distinguish what you can see from what you infer. Be concise but useful.\\n\\n"
+                "Distinguish what you can see from what you infer. Be concise but useful.\n\n"
                 "User question: " + question
             )
             result = requests.post(OLLAMA_CHAT, json={
