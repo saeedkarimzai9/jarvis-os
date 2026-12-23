@@ -135,6 +135,8 @@ class JarvisApp:
                  font=("Segoe UI", 10, "bold")).pack(side="left")
         ttk.Button(console_header, text="⚙ PERSONALITY", style="Dark.TButton",
                    command=self._open_personality_settings).pack(side="right")
+        ttk.Button(console_header, text="📷 CAMERA VISION", style="Dark.TButton",
+                   command=self._launch_camera_assistant).pack(side="right", padx=(0, 8))
         self.chat = tk.Text(console_panel, wrap="word", state="disabled", bg="#0b1727", fg=TEXT,
                             insertbackground=TEXT, relief="flat", bd=0, padx=14, pady=12,
                             font=("Consolas", 10), spacing1=3, spacing3=8)
@@ -741,6 +743,11 @@ class JarvisApp:
 
     def _handle_local_command(self, text):
         command = self._normalize_command(text)
+        if command in ("open camera", "camera assistant", "start camera", "open webcam"):
+            if not self._confirm_action("Open the JARVIS camera assistant (the camera will remain off until you press START CAMERA)"):
+                return "Cancelled. The camera assistant was not opened."
+            self.root.after(0, self._launch_camera_assistant)
+            return "Opening the camera assistant. The camera will remain off until you activate it."
         window_result = self._handle_window_command(command)
         if window_result is not None:
             return window_result
@@ -842,6 +849,24 @@ class JarvisApp:
         self.status.set("READY • Say “Jarvis, wake up”")
         self.busy = False
         threading.Thread(target=self._speak, args=(answer,), daemon=True).start()
+
+    def _launch_camera_assistant(self):
+        """Open the separate, permission-controlled webcam and vision window."""
+        if self.closing:
+            return
+        try:
+            from camera_vision import CameraAssistant
+            if getattr(self, "camera_window", None) is not None:
+                try:
+                    if self.camera_window.window.winfo_exists():
+                        self.camera_window.window.lift()
+                        return
+                except Exception:
+                    pass
+            self.camera_window = CameraAssistant(self.root, self._speak, self._set_status)
+        except Exception as exc:
+            messagebox.showerror("Camera assistant unavailable",
+                                 "Could not open the camera assistant.\n\n" + str(exc))
 
     def _tts_worker(self):
         """Own the pyttsx3 engine on one dedicated thread to prevent event-loop conflicts."""
