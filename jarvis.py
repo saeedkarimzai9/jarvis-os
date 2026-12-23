@@ -4,6 +4,7 @@ import json
 import platform
 import subprocess
 import threading
+import queue
 import time
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -80,8 +81,11 @@ class JarvisApp:
         self.status = tk.StringVar(value="INITIALIZING • Loading speech engine")
         self.wake_status = tk.StringVar(value="WAKE WORD: STARTING")
         self._build_ui()
-        self.engine = pyttsx3.init()
-        self.engine.setProperty("rate", 178)
+        self.tts_queue = queue.Queue(maxsize=20)
+        self.tts_ready = threading.Event()
+        self.tts_error = None
+        self.tts_thread = threading.Thread(target=self._tts_worker, daemon=True)
+        self.tts_thread.start()
         threading.Thread(target=self._load_whisper, daemon=True).start()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -839,12 +843,50 @@ class JarvisApp:
         self.busy = False
         threading.Thread(target=self._speak, args=(answer,), daemon=True).start()
 
-    def _speak(self, text):
+    def _tts_worker(self):
+        """Own the pyttsx3 engine on one dedicated thread to prevent event-loop conflicts."""
+        engine = None
         try:
-            self.engine.say(text)
-            self.engine.runAndWait()
-        except Exception:
-            pass
+            engine = pyttsx3.init()
+            engine.setProperty("rate", 178)
+            engine.setProperty("volume", 1.0)
+            self.tts_ready.set()
+            while True:
+                text = self.tts_queue.get()
+                try:
+                    if text is None:
+                        break
+                    engine.say(str(text))
+                    engine.runAndWait()
+                except Exception as exc:
+                    self.tts_error = str(exc)
+                    try:
+                        engine.stop()
+                    except Exception:
+                        pass
+                    self.root.after(0, lambda error=str(exc): self._set_status("TTS error: " + error[:100]))
+                finally:
+                    self.tts_queue.task_done()
+        except Exception as exc:
+            self.tts_error = str(exc)
+            self.tts_ready.set()
+            if not self.closing:
+                self.root.after(0, lambda error=str(exc): self._set_status("TTS unavailable: " + error[:100]))
+        finally:
+            if engine is not None:
+                try:
+                    engine.stop()
+                except Exception:
+                    pass
+
+    def _speak(self, text):
+        """Queue speech instead of calling pyttsx3 concurrently from response threads."""
+        if self.closing or not str(text).strip():
+            return
+        try:
+            self.tts_queue.put_nowait(str(text)[:2500])
+        except queue.Full:
+            self.root.after(0, lambda: self._set_status("TTS queue full • waiting for speech to finish"))
 
     def close(self):
         self.closing = True
@@ -855,6 +897,10 @@ class JarvisApp:
                 self.stream.stop()
                 self.stream.close()
         except Exception:
+            pass
+        try:
+            self.tts_queue.put_nowait(None)
+        except queue.Full:
             pass
         self.root.destroy()
 
