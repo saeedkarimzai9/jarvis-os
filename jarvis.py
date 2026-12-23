@@ -802,7 +802,8 @@ class JarvisApp:
             threading.Thread(target=self._speak, args=(action_result,), daemon=True).start()
             return
         self.busy = True
-        self.messages = self.messages[-21:]
+        # Keep the system instructions plus a short, in-memory conversation window.
+        self.messages = [self.messages[0]] + self.messages[-20:]
         self.status.set("THINKING LOCALLY • OLLAMA")
         threading.Thread(target=self._ask_ollama, args=(text,), daemon=True).start()
 
@@ -820,7 +821,6 @@ class JarvisApp:
             self.messages[0]["content"] = SYSTEM_PROMPT + "\n" + self._personality_instruction()
             if notes:
                 self.messages[0]["content"] += "\nUser preferences saved locally (follow when relevant):\n" + "\n".join("- " + note for note in notes[-15:])
-            self.messages.append({"role": "user", "content": text})
             response = requests.post(OLLAMA_URL, json={"model": OLLAMA_MODEL, "messages": self.messages,
                                     "stream": False}, timeout=180)
             response.raise_for_status()
