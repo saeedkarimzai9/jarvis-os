@@ -10,6 +10,7 @@ A local Windows desktop and voice assistant. JARVIS uses **Ollama + Qwen** for l
 - Windows app and folder actions with confirmation prompts.
 - Window and browser-tab shortcuts.
 - Local preferences, personality setting, and basic diagnostics.
+- Permission-controlled webcam preview with on-demand local AI image analysis, object identification, color description, and visible-label reading.
 - Launch-time GitHub updater that preserves local settings, memory, models, logs, and the Python virtual environment.
 - Optional Windows sign-in startup shortcut.
 
@@ -20,7 +21,7 @@ A local Windows desktop and voice assistant. JARVIS uses **Ollama + Qwen** for l
 - Ollama for Windows.
 - Internet access for the first setup (Python packages, Whisper model, and the Qwen model download).
 
-The Qwen model is approximately 4.7 GB. It is downloaded separately by Ollama and is not included in the source ZIP.
+The chat Qwen model is approximately 4.7 GB. The optional camera vision model (`qwen2.5vl:3b`) is a separate multi-GB download; JARVIS asks before downloading it. Both models are downloaded separately by Ollama and are not included in the source ZIP.
 
 ## First-time setup
 
@@ -30,6 +31,8 @@ The Qwen model is approximately 4.7 GB. It is downloaded separately by Ollama an
 4. Double-click `setup.bat` once to install the Python environment and dependencies.
 5. Double-click `setup_ai.bat` to check Ollama and install `qwen2.5-coder:7b` if it is missing. The script asks before downloading the model.
 6. Double-click `run.bat` to update and launch JARVIS.
+
+To enable the camera assistant on an existing installation, close JARVIS, double-click `run.bat` once to download the update, then double-click `setup.bat` to install the added camera packages. After setup finishes, double-click `run.bat` again.
 
 If the Ollama service is not running, open the **Ollama** app from the Windows Start menu, then run `setup_ai.bat` again.
 
@@ -52,7 +55,7 @@ Startup runs JARVIS minimized. It does not start before Windows sign-in.
 
 ## Local files and privacy
 
-JARVIS stores its learning notes, preferences, and diagnostics locally in the `data` folder. The microphone audio is used for local recognition and is not saved as a recording by the wake listener. Ollama runs on your PC at `http://127.0.0.1:11434`.
+JARVIS stores its learning notes, preferences, and diagnostics locally in the `data` folder. The microphone audio is used for local recognition and is not saved as a recording by the wake listener. Ollama runs on your PC at `http://127.0.0.1:11434`. The webcam remains off until you open the camera assistant and approve activation. Camera frames are sent only to your local Ollama service when you press **ANALYZE FRAME**; JARVIS does not continuously upload or record video.
 
 The updater preserves `.venv`, `models`, `data`, `logs`, `.env`, and local settings/memory files. It updates application source files from this repository. If the update check fails, it continues with the installed version.
 
